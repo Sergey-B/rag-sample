@@ -8,29 +8,32 @@ public class RagPipeline
     private readonly IChatClient _chatClient;
     private readonly IVectorStore _vectorStore;
     private readonly DocumentChunker _chunker;
+    private readonly ReRanker _reranker;
 
     public RagPipeline(
         IEmbeddingGenerator<string, Embedding<float>> embedder,
         IChatClient chatClient,
         IVectorStore vectorStore,
-        DocumentChunker chunker
+        DocumentChunker chunker,
+        ReRanker reranker
     )
     {
         _embedder = embedder;
         _chatClient = chatClient;
         _vectorStore = vectorStore;
         _chunker = chunker;
+        _reranker = reranker;
     }
 
     public async Task IndexDocumentAsync(Document document, CancellationToken cancellationToken)
     {
-        var chunks = _chunker.ChunkText(document.Content, document.FileName);
+        var chunks = _chunker.ChunkText(document.Content, document.DocId);
 
         // Empty document: no embedding call (the OpenAI SDK rejects empty input),
         // but still replace the stored chunks so a previously indexed version is cleared.
         if (chunks.Count == 0)
         {
-            await _vectorStore.UpsertDocumentAsync(document.FileName, [], cancellationToken);
+            await _vectorStore.UpsertDocumentAsync(document.DocId, [], cancellationToken);
             return;
         }
 
@@ -50,25 +53,33 @@ public class RagPipeline
                     Metadata = new Dictionary<string, string>
                     {
                         ["source"] = document.FileName,
+                        ["docId"] = document.DocId,
                         ["chunkIndex"] = chunk.ChunkIndex.ToString(),
                     },
                 }
             );
         }
 
-        await _vectorStore.UpsertDocumentAsync(document.FileName, entries, cancellationToken);
+        await _vectorStore.UpsertDocumentAsync(document.DocId, entries, cancellationToken);
     }
 
-    public async Task<string> QueryAsync(string question, CancellationToken cancellationToken)
+    public async Task<RagResponse> QueryAsync(
+        string question, double minSimilarity, CancellationToken cancellationToken
+    )
     {
         // Step 1: Generate embedding for the question
         ReadOnlyMemory<float> queryVector = await _embedder.GenerateVectorAsync(question, cancellationToken: cancellationToken);
 
-        // Step 2: Find relevant documents
-        var relevantDocs = await _vectorStore.SearchAsync(queryVector.ToArray(), topK: 5, cancellationToken);
+        // Step 2: Retrieve candidates (semantic + keyword) and drop weak matches
+        var candidates = await _vectorStore.HybridSearchAsync(queryVector.ToArray(), question, topK: 10, cancellationToken);
+        var relevant = candidates.Where(c => c.Similarity >= minSimilarity).ToList();
 
-        // Step 3: Generate response with context
-        var context = string.Join("\n\n", relevantDocs.Select(d => d.Text));
+        // Step 3: Re-rank candidates by relevance to the question
+        relevant = await _reranker.ReRankAsync(question, relevant, cancellationToken);
+        var top = relevant.Take(5).ToList();
+
+        // Step 4: Generate response with context
+        var context = string.Join("\n\n", top.Select(d => d.Text));
 
         var messages = new List<ChatMessage>
         {
@@ -87,6 +98,18 @@ public class RagPipeline
         };
 
         var response = await _chatClient.GetResponseAsync(messages, cancellationToken: cancellationToken);
-        return response.Text;
+
+        return new RagResponse
+        {
+            Answer = response.Text,
+            Sources = top
+                .Select(d => new SourceReference
+                {
+                    DocumentName = d.Metadata.GetValueOrDefault("source", string.Empty),
+                    ChunkIndex = int.TryParse(d.Metadata.GetValueOrDefault("chunkIndex"), out var index) ? index : 0,
+                    Relevance = d.Similarity,
+                })
+                .ToList(),
+        };
     }
 }

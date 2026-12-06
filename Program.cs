@@ -28,12 +28,15 @@ var connectionString = builder.Configuration.GetConnectionString("Postgres")
 
 var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
 dataSourceBuilder.UseVector();
-builder.Services.AddSingleton(dataSourceBuilder.Build());
+var dataSource = dataSourceBuilder.Build();
+var embeddingDimensions = builder.Configuration.GetValue<int?>("OpenAI:EmbeddingDimensions") ?? 1536;
 
 // Vector store
-builder.Services.AddSingleton<PgVectorStore>();
+builder.Services.AddSingleton(dataSource);
+builder.Services.AddSingleton(new PgVectorStore(dataSource, embeddingDimensions));
 builder.Services.AddSingleton<IVectorStore>(sp => sp.GetRequiredService<PgVectorStore>());
 builder.Services.AddSingleton<DocumentChunker>();
+builder.Services.AddScoped<ReRanker>();
 builder.Services.AddScoped<RagPipeline>();
 
 var app = builder.Build();
@@ -46,7 +49,8 @@ app.MapPost(
     "/api/documents",
     async (RagPipeline rag, DocumentUploadRequest request, CancellationToken ct) =>
     {
-        await rag.IndexDocumentAsync(new Document(request.FileName, request.Content), ct);
+        var docId = string.IsNullOrWhiteSpace(request.DocId) ? request.FileName : request.DocId;
+        await rag.IndexDocumentAsync(new Document(docId, request.FileName, request.Content), ct);
 
         return Results.Ok("Document indexed successfully");
     }
@@ -55,15 +59,16 @@ app.MapPost(
 // Query the knowledge base
 app.MapPost(
     "/api/query",
-    async (RagPipeline rag, QueryRequest request, CancellationToken ct) =>
+    async (RagPipeline rag, QueryRequest request, IConfiguration config, CancellationToken ct) =>
     {
-        var answer = await rag.QueryAsync(request.Question, ct);
-        return Results.Ok(new { Answer = answer });
+        var minSimilarity = config.GetValue<double?>("Rag:MinSimilarity") ?? 0.0;
+        var answer = await rag.QueryAsync(request.Question, minSimilarity, ct);
+        return Results.Ok(answer);
     }
 );
 
 app.Run();
 
-public record DocumentUploadRequest(string FileName, string Content);
+public record DocumentUploadRequest(string FileName, string Content, string? DocId = null);
 
 public record QueryRequest(string Question);

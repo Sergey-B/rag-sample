@@ -1,4 +1,4 @@
-public record Document(string FileName, string Content);
+public record Document(string DocId, string FileName, string Content);
 
 public class DocumentChunk
 {

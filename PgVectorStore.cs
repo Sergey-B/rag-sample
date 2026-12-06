@@ -5,23 +5,25 @@ using Pgvector;
 public class PgVectorStore : IVectorStore
 {
     private readonly NpgsqlDataSource _dataSource;
+    private readonly int _embeddingDimensions;
 
-    public PgVectorStore(NpgsqlDataSource dataSource)
+    public PgVectorStore(NpgsqlDataSource dataSource, int embeddingDimensions)
     {
         _dataSource = dataSource;
+        _embeddingDimensions = embeddingDimensions;
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         await using var cmd = _dataSource.CreateCommand(
-            """
+            $"""
             CREATE EXTENSION IF NOT EXISTS vector;
 
             CREATE TABLE IF NOT EXISTS document_embeddings (
                 id TEXT PRIMARY KEY,
                 source_id TEXT,
                 text TEXT NOT NULL,
-                embedding vector(1536),
+                embedding vector({_embeddingDimensions}),
                 metadata JSONB,
                 created_at TIMESTAMPTZ DEFAULT NOW()
             );

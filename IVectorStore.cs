@@ -13,4 +13,14 @@ public interface IVectorStore
     Task<List<VectorSearchResult>> SearchAsync(
         float[] queryEmbedding, int topK = 5, CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Semantic (vector) + keyword (full-text) retrieval combined into one score.
+    /// </summary>
+    Task<List<VectorSearchResult>> HybridSearchAsync(
+        float[] queryEmbedding,
+        string queryText,
+        int topK = 5,
+        CancellationToken cancellationToken = default
+    );
 }
