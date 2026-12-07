@@ -1,0 +1,8 @@
+{
+  // appsettings.example.json uses JSONC on purpose: it is a documented
+  // template, and Microsoft.Extensions.Configuration.Json accepts comments,
+  // so the file can be copied to appsettings.json as is.
+  "files.associations": {
+    "appsettings.example.json": "jsonc"
+  }
+}
