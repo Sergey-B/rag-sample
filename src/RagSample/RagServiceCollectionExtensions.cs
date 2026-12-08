@@ -1,6 +1,9 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol.AspNetCore;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using Npgsql;
 using OpenAI;
 using RagSample.Core;
@@ -9,6 +12,7 @@ using RagSample.Storage;
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Net;
+using System.Reflection;
 
 /// <summary>
 /// Composition glue: how the RAG application is wired together. Config
@@ -76,6 +80,26 @@ public static class RagServiceCollectionExtensions
         services.AddScoped<AnswerComposer>();
         services.AddScoped<ReRanker>();
         services.AddScoped<RagPipeline>();
+
+        // MCP server: tools are discovered from this assembly (Api.RagMcpTools)
+        // and activated per invocation with services from the request scope,
+        // so the scoped RagPipeline resolves naturally.
+        services.AddMcpServer(options =>
+        {
+            var assembly = typeof(RagServiceCollectionExtensions).Assembly;
+            options.ServerInfo = new Implementation
+            {
+                Name = "rag-sample",
+                Version = assembly.GetName().Version?.ToString() ?? "0.0.0",
+            };
+        }).WithToolsFromAssembly().WithHttpTransport(options =>
+        {
+            // Classic MCP flow: initialize handshake + Mcp-Session-Id. The SDK
+            // default is stateless, which serves only the 2026-07-28 protocol
+            // (no tools/list) and would strand current MCP clients; a single
+            // app instance trivially satisfies session affinity.
+            options.SessionMode = HttpServerSessionMode.Stateful;
+        });
 
         return services;
     }

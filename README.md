@@ -65,17 +65,87 @@ Rank Fusion), LLM-реранк и генерация ответа со ссыл�
      -d '{"question":"what is replication lag?"}'
    ```
 
+6. Пример на реальном контенте. В `tests/RagSample.Tests/TestData/functional-domain-modeling-ru.txt`
+   лежит русскоязычный конспект подхода книги Скотта Влашина «Доменное моделирование
+   в функциональном стиле» (собственный пересказ — книга защищена копирайтом, поэтому
+   в фикстуре нет её фрагментов). Тот же текст используется integration-тестом
+   `RealContentIndexingTests`.
+
+   Загрузка:
+
+   ```bash
+   python3 - <<'EOF' > /tmp/primer.json
+   import json
+   print(json.dumps({
+       "docId": "functional-ddm",
+       "fileName": "functional-domain-modeling-ru.txt",
+       "content": open("tests/RagSample.Tests/TestData/functional-domain-modeling-ru.txt").read(),
+   }))
+   EOF
+   curl -X POST http://localhost:5000/api/documents \
+     -H "Content-Type: application/json" --data-binary @/tmp/primer.json
+
+   curl -X POST http://localhost:5000/api/query \
+     -H "Content-Type: application/json" \
+     -d '{"question":"Почему валидацию размещают на границе системы, и что значит сделать недопустимые состояния непредставимыми?"}'
+   ```
+
+   Пример ответа (текст зависит от модели; форма — контракт):
+
+   ```json
+   {
+     "answer": "Ограниченные значения переносят валидацию на границу системы: функция-конструктор ограниченного типа принимает сырые данные и возвращает либо значение, либо ошибку, поэтому невалидный EmailAddress создать невозможно. «Сделать недопустимые состояния непредставимыми» — проектировать типы так, чтобы невозможные комбинации не выражались: вместо флагов IsPaid/IsShipped используется выбор «корзина: пустая | активная | оплаченная», и невозможная комбинация не компилируется.",
+     "sources": [
+       { "documentName": "functional-domain-modeling-ru.txt", "chunkIndex": 1, "relevance": 0.42 },
+       { "documentName": "functional-domain-modeling-ru.txt", "chunkIndex": 0, "relevance": 0.35 }
+     ]
+   }
+   ```
+
+   Ещё запросы по этому документу: «Чем выбор (sum type) лучше флагов при моделировании
+   бизнес-правил?», «Как моделируется бизнес-процесс и обработка ошибок в пайплайне?».
+
+   Для русскоязычного корпуса задайте `Rag:FullTextLanguage=russian` — полнотекстовая
+   ветка будет стеммить кириллицу (как в `RealContentIndexingTests`).
+
 ## API
 
 | Метод | Путь | Тело запроса | Ответ |
 |---|---|---|---|
 | `POST` | `/api/documents` | `{ "fileName": string, "content": string, "docId"?: string }` | `200` строка-подтверждение |
 | `POST` | `/api/query` | `{ "question": string }` | `200` `{ answer, sources[] }` |
+| `POST` | `/mcp` | MCP JSON-RPC (Streamable HTTP) | tools: `rag_query`, `rag_index_document` |
 
 `docId` необязателен — если не задан, используется `fileName`. Повторная загрузка с тем же
 `docId` полностью заменяет предыдущую версию документа. `sources[]` — `{ documentName, chunkIndex,
 relevance }`, где `relevance` — косинусная схожесть чанка. Ошибки валидации (пустой `question`/`docId`)
 возвращают `400` ProblemDetails.
+
+## MCP
+
+Тот же пайплайн доступен LLM-хостам по Model Context Protocol: endpoint `/mcp`
+(Streamable HTTP, сессии с `Mcp-Session-Id`). Два инструмента:
+
+- `rag_query` — вопрос → ответ + источники (та же форма, что у `POST /api/query`);
+- `rag_index_document` — добавить документ или атомарно заменить предыдущую версию
+  (та же семантика, что у `POST /api/documents`).
+
+Подключение из MCP-клиента (пример для `opencode.json`):
+
+```json
+{
+  "mcp": {
+    "rag-sample": {
+      "type": "remote",
+      "url": "http://localhost:5000/mcp",
+      "enabled": true
+    }
+  }
+}
+```
+
+Endpoint открыт так же, как HTTP API (без аутентификации); модель, вызвавшая
+`rag_query`, видит тот же результат use-case'а, включая заглушку на пустой базе.
 
 ## Конфигурация
 
@@ -136,6 +206,7 @@ src/RagSample
 │   └── RagResponse.cs          — ответ use-case'а (+ SourceReference)
 ├── Api/                        [namespace RagSample.Api]
 │   ├── RagEndpoints.cs         — HTTP-эндпоинты (/api/documents, /api/query)
+│   ├── RagMcpTools.cs          — MCP-инструменты rag_query / rag_index_document (/mcp)
 │   └── RagExceptionHandler.cs  — ошибки валидации → 400 ProblemDetails
 ├── Retrieval/                  [namespace RagSample.Retrieval]
 │   ├── RetrievalEngine.cs      — фаза поиска: embed → hybrid → rerank → top

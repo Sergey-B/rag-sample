@@ -48,6 +48,12 @@ public sealed class PgContainerFixture : IAsyncLifetime
     public NpgsqlDataSource DataSource =>
         _dataSource ?? throw new InvalidOperationException("Container has not been started");
 
+    /// <summary>
+    /// The container's full connection string (NpgsqlDataSource.ConnectionString
+    /// masks the password, so WebApplicationFactory hosts need this instead).
+    /// </summary>
+    public string ConnectionString => _container.GetConnectionString();
+
     public Task EnsureStartedAsync() => _startTask ??= StartAsync();
 
     private async Task StartAsync()

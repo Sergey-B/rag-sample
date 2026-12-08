@@ -2,6 +2,10 @@ using RagSample.Domain;
 
 namespace RagSample.Core;
 
+/// <summary>
+/// Служит для разбиения загружаемы документов на чанки для последующей индексации в векторном storage.
+/// Вызывается в IndexingEngine, на вход получает текст, возвращает список чанков.
+/// </summary>
 public class DocumentChunker
 {
     private readonly int _chunkSize;

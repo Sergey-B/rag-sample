@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using RagSample.Api;
 using RagSample.Retrieval;
 using RagSample.Storage;
@@ -19,6 +20,18 @@ var apiKey = RequireConfigured(builder.Configuration["OpenAI:ApiKey"], "OpenAI:A
 
 var connectionString = builder.Configuration.GetConnectionString("Postgres")
     ?? throw new InvalidOperationException("Connection string 'Postgres' is not configured");
+
+// The pgvector extension must exist BEFORE the data source is built: Npgsql
+// caches the database type inventory on the data source's first connection,
+// and the batched upsert's Vector[] parameters resolve the '_vector' datatype
+// from that cache — a cache captured before the extension exists is missing it
+// for the whole process. Same bootstrap pattern as the test fixture.
+await using (var bootstrap = new NpgsqlConnection(connectionString))
+{
+    await bootstrap.OpenAsync();
+    await new NpgsqlCommand("CREATE EXTENSION IF NOT EXISTS vector", bootstrap)
+        .ExecuteNonQueryAsync();
+}
 
 // Optional proxy for OpenAI traffic (http/https/socks5, e.g. socks5://127.0.0.1:10808):
 // direct access can be region-blocked (HTTP 403 unsupported_country_region_territory),
@@ -50,7 +63,12 @@ await app.Services.GetRequiredService<DocumentEmbeddingsSchema>().InitializeAsyn
 
 app.MapRagEndpoints();
 
+// MCP endpoint (Streamable HTTP) for LLM hosts: the tools live in Api.RagMcpTools.
+app.MapMcp("/mcp");
+
 app.Run();
+
+// Exposes the entry point to WebApplicationFactory (MCP endpoint integration tests).
 
 // A missing or blank value aborts startup, naming the exact configuration key.
 static string RequireConfigured(string? value, string key)
@@ -85,4 +103,9 @@ static string? ResolveProxy(string? value)
     }
 
     return uri.ToString();
+}
+
+// Exposes the entry point to WebApplicationFactory (MCP endpoint integration tests).
+public partial class Program
+{
 }

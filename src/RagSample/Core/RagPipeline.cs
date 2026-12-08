@@ -4,8 +4,10 @@ using RagSample.Retrieval;
 namespace RagSample.Core;
 
 /// <summary>
-/// Use-case facade over the indexing, retrieval and answer phases.
-/// Public surface is stable: the phase engines behind it may evolve freely.
+/// RagPipeline вызывается API методами и является фасадом для:
+/// - IndexingEngine (индексация чанков)
+/// - RetrievalEngine (поиск)
+/// - AnswerComposer (отвечает за подготовку ответа).
 /// </summary>
 public class RagPipeline(
     IndexingEngine indexing,

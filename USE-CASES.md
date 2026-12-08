@@ -193,6 +193,47 @@ sequenceDiagram
 
 ---
 
+## UC-4: MCP-инструменты (`POST /mcp`)
+
+Тот же пайплайн, экспонированный LLM-хостам по Model Context Protocol
+(Streamable HTTP). Инструменты — тонкие адаптеры над `RagPipeline`:
+контракты и валидация зеркалят UC-2/UC-3.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant M as MCP Client (LLM host)
+    participant EP as POST /mcp
+    participant T as RagMcpTools
+    participant P as RagPipeline
+    participant DB as pgvector
+    participant OAI as OpenAI
+
+    M->>EP: initialize (protocolVersion, clientInfo)
+    EP-->>M: serverInfo (rag-sample) + Mcp-Session-Id
+    M->>EP: notifications/initialized
+    M->>EP: tools/list
+    EP-->>M: rag_query, rag_index_document (schemas + annotations)
+
+    M->>EP: tools/call rag_query {question}
+    EP->>T: QueryAsync(question, ct) — активация из скоупа запроса
+    T->>P: QueryAsync(question, ct)
+    P->>OAI: embed + chat (тот же пайплайн, что UC-3)
+    P->>DB: hybrid search
+    P-->>T: RagResponse
+    EP-->>M: result.content (JSON answer + sources)
+
+    M->>EP: tools/call rag_index_document {fileName, content, docId?}
+    EP->>T: IndexAsync — docId ?? fileName
+    T->>P: IndexDocumentAsync(document, ct) — атомарная замена (UC-2)
+    EP-->>M: "Document indexed successfully"
+```
+
+Ошибка внутри инструмента (валидация, недоступный OpenAI, сбой хранилища) приходит
+клиенту как `isError: true`-результат с сообщением — сессия сохраняется.
+
+---
+
 ## Пути ошибок (сводка)
 
 | Сценарий | Поведение |
@@ -202,6 +243,7 @@ sequenceDiagram
 | Пустой `content` | Документ корректно «очищается»: DELETE старых чанков без вызова эмбеддингов |
 | Несовпадение числа эмбеддингов и чанков | `InvalidOperationException` из `IndexingEngine` — документ не индексируется частично |
 | Непарсируемый ответ реранкера | Fallback на исходный порядок кандидатов, запрос не падает |
+| Ошибка внутри MCP-инструмента | `isError: true`-результат с сообщением, сессия не рвётся (UC-4) |
 | Ничего не найдено (`top` пуст) | Ответ-заглушка `NoContextAnswer` без вызова LLM, `sources: []` |
 | Несовпадение числа оценок реранкера | Fallback на исходный порядок |
 | Смена `OpenAI:EmbeddingDimensions` при существующей таблице | Падение при старте с сообщением о необходимости переиндексации |

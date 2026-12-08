@@ -6,6 +6,8 @@ namespace RagSample.Core;
 /// <summary>
 /// Answer phase: build the grounded prompt from the selected chunks, call the
 /// chat model, assemble the response with source references.
+/// 
+/// Подготавливает ответ на основе результатов векторного поиска, вызывается в RagPipeline в ответ на API запрос.
 /// </summary>
 public class AnswerComposer(IChatClient chatClient)
 {
