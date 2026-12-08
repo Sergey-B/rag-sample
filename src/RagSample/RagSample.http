@@ -1,0 +1,36 @@
+@host = http://localhost:5000
+
+### Индексация документа (повтор с тем же docId атомарно заменяет версию)
+POST {{host}}/api/documents
+Content-Type: application/json
+
+{
+  "fileName": "notes.txt",
+  "content": "Postgres replication lag means the replica trails the primary. Tune wal_keep_size and monitor pg_stat_replication.",
+  "docId": "notes"
+}
+
+### Запрос к базе знаний (ответ + источники)
+POST {{host}}/api/query
+Content-Type: application/json
+
+{
+  "question": "what is replication lag?"
+}
+
+### MCP: initialize (handshake; далее tools/list и tools/call по протоколу MCP).
+### Ответ содержит заголовок Mcp-Session-Id — последующие запросы шлют его же.
+POST {{host}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "initialize",
+  "params": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {},
+    "clientInfo": { "name": "http-client", "version": "1.0" }
+  }
+}

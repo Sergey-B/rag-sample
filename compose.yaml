@@ -1,0 +1,16 @@
+# Postgres с pgvector для локального запуска RagSample.
+# Данные переживают перезапуск контейнера (named volume);
+# `docker compose down -v` удалит их вместе с контейнером.
+# Схему document_embeddings приложение создаёт само при старте.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
